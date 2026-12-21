@@ -139,6 +139,87 @@ Danach den neuen Stand deployen (Push auf `main`) und die Befehle neu registrier
 
 ---
 
+## F. Fragen beantworten mit KI (ab Phase 3)
+
+`/frage` antwortet sofort mit „Wegweiser denkt nach …“ und legt einen **Cloud Task** an.
+Cloud Tasks ruft dann den Worker (`/worker` im selben Dienst) mit einem von Google signierten
+**OIDC-Token** des Dienstkontos `wegweiser-tasks` auf. Ohne gültiges Token antwortet der Worker
+mit `401` – er ist also nicht öffentlich nutzbar, obwohl der Dienst öffentlich erreichbar ist.
+
+Alle Befehle in der Cloud Shell. Kosten: Cloud Tasks ist bis 1 Mio. Aufrufe im Monat kostenlos;
+die KI kostet bei 25 Fragen pro Tag und Server nur wenige Cent im Monat.
+
+**1. Anthropic-Schlüssel im Secret Manager** (ersetze `SCHLUESSEL` selbst, nicht in den Chat kopieren)
+
+```bash
+printf '%s' 'SCHLUESSEL' | gcloud secrets create ANTHROPIC_API_KEY --data-file=- --project=support-bot-518405
+```
+
+Gibt es das Geheimnis schon, stattdessen eine neue Version hinzufügen:
+
+```bash
+printf '%s' 'SCHLUESSEL' | gcloud secrets versions add ANTHROPIC_API_KEY --data-file=- --project=support-bot-518405
+```
+
+**2. Cloud Tasks aktivieren**
+
+```bash
+gcloud services enable cloudtasks.googleapis.com --project=support-bot-518405
+```
+
+**3. Warteschlange anlegen** (höchstens 2 Versuche, damit eine Frage nie mehrfach Kosten verursacht)
+
+```bash
+gcloud tasks queues create wegweiser-fragen --location=europe-west3 --max-attempts=2 --min-backoff=2s --max-backoff=10s --max-dispatches-per-second=5 --max-concurrent-dispatches=10 --project=support-bot-518405
+```
+
+**4. Dienstkonto für Cloud Tasks** (hat selbst keine Rechte, es weist nur den Absender aus)
+
+```bash
+gcloud iam service-accounts create wegweiser-tasks --display-name="Wegweiser (Cloud Tasks an Worker)" --project=support-bot-518405
+```
+
+**5. Rechte für `wegweiser-run`** – Aufträge nur in diese eine Warteschlange legen:
+
+```bash
+gcloud tasks queues add-iam-policy-binding wegweiser-fragen --location=europe-west3 --member="serviceAccount:wegweiser-run@support-bot-518405.iam.gserviceaccount.com" --role="roles/cloudtasks.enqueuer" --project=support-bot-518405
+```
+
+… Aufträge im Namen von `wegweiser-tasks` anlegen (nötig für das OIDC-Token):
+
+```bash
+gcloud iam service-accounts add-iam-policy-binding wegweiser-tasks@support-bot-518405.iam.gserviceaccount.com --member="serviceAccount:wegweiser-run@support-bot-518405.iam.gserviceaccount.com" --role="roles/iam.serviceAccountUser" --project=support-bot-518405
+```
+
+… die beiden Geheimnisse lesen (jeweils nur dieses Geheimnis):
+
+```bash
+gcloud secrets add-iam-policy-binding ANTHROPIC_API_KEY --member="serviceAccount:wegweiser-run@support-bot-518405.iam.gserviceaccount.com" --role="roles/secretmanager.secretAccessor" --project=support-bot-518405
+```
+
+```bash
+gcloud secrets add-iam-policy-binding DISCORD_BOT_TOKEN --member="serviceAccount:wegweiser-run@support-bot-518405.iam.gserviceaccount.com" --role="roles/secretmanager.secretAccessor" --project=support-bot-518405
+```
+
+**6. Geheimnisse und Einstellungen am Dienst setzen** (`MODELL` = die Modell-ID aus dem Bauauftrag)
+
+```bash
+gcloud run services update wegweiser --project=support-bot-518405 --region=europe-west3 --update-secrets=ANTHROPIC_API_KEY=ANTHROPIC_API_KEY:latest,DISCORD_BOT_TOKEN=DISCORD_BOT_TOKEN:latest --update-env-vars=WORKER_URL=https://wegweiser-o52vwpxzeq-ey.a.run.app/worker,AI_MODEL=MODELL
+```
+
+Die Geheimnisse stehen danach nur als Umgebungsvariablen im laufenden Container – nicht im Code,
+nicht im Repository. Spätere Deployments per Push auf `main` behalten diese Einstellungen.
+
+**7. Tageszähler nach 90 Tagen automatisch löschen** (optional, empfohlen)
+
+```bash
+gcloud firestore fields ttls update expireAt --collection-group=usage --enable-ttl --project=support-bot-518405
+```
+
+**8. Befehle neu registrieren** (Teil D), damit `/frage` erscheint.
+
+---
+
 ## Optional, empfohlen: Budget-Warnung
 
 [Abrechnung → Budgets & Benachrichtigungen](https://console.cloud.google.com/billing/budgets) →
@@ -159,6 +240,11 @@ Das stoppt keine Kosten, schickt dir aber rechtzeitig eine E-Mail.
 | „Die Anwendung reagiert nicht“, in den Logs kein `POST /interactions` | URL im falschen Feld (z. B. „WebHooks“) – sie gehört unter *Allgemeine Informationen → Endpunkt-URL für Interaktionen* |
 | `/setup` meldet „Da ist leider etwas schiefgelaufen“ | Firestore fehlt oder Dienstkonto ohne `roles/datastore.user` (Teil E); Details in den Cloud-Run-Logs |
 | `/hilfe` erscheint nicht | Schritt D ausgeführt? Discord-App neu laden (Strg+R) |
+| `/frage`: „noch nicht verfügbar“ | `WORKER_URL` fehlt am Dienst (Teil F6) |
+| `/frage`: „Da ist leider etwas schiefgelaufen“ | Auftrag ließ sich nicht anlegen: Warteschlange fehlt (F3) oder Rechte aus F5 fehlen; Log zeigt `Cloud Tasks antwortete mit …` |
+| `/frage` bleibt bei „denkt nach …“ hängen | Logs: `POST /worker` mit `401`? Dann passt `WORKER_URL` nicht exakt zur Dienst-URL oder `wegweiser-tasks` fehlt (F4) |
+| „Ich konnte deine Frage gerade nicht beantworten“ | `AI_MODEL` oder `ANTHROPIC_API_KEY` fehlt (F6) oder die Anthropic API meldet einen Fehler – Details in den Logs |
+| Weiterleiten an das Team klappt nicht | Bot braucht im Team-Kanal *Kanal ansehen* und *Nachrichten senden*; `DISCORD_BOT_TOKEN` muss am Dienst gesetzt sein (F6) |
 
 ### Build-Dienstkonto darf GitHub-Quelle nicht lesen (FETCHSOURCE 403)
 

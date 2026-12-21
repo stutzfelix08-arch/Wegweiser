@@ -9,7 +9,7 @@ hinterlegt, und leitet unbeantwortete Fragen an den Ticket- oder Team-Kanal weit
 - **Betrieb:** Google Cloud Run (`europe-west3`, Frankfurt), Daten in Firestore, KI über die Anthropic API.
 - **Datensparsam:** Es werden keine Chatverläufe gespeichert.
 
-> Stand: **Phase 2** – Firestore, Einrichtungsassistent `/setup`, `/wissen`, Vorlagen für Minecraft und Hytale.
+> Stand: **Phase 3** – `/frage` mit KI-Antwort über Cloud Tasks und Worker, Weiterleitung, Feedback-Buttons, Limits.
 
 ## Voraussetzungen
 
@@ -35,6 +35,7 @@ Endpunkte:
 |---|---|
 | `GET /health` | Gesundheitsprüfung |
 | `POST /interactions` | Discord-Interaktionen; ohne gültige Ed25519-Signatur → `401` |
+| `POST /worker` | Erzeugt die KI-Antwort; nur mit OIDC-Token von Cloud Tasks, sonst → `401` |
 
 Weitere Befehle:
 
@@ -67,6 +68,20 @@ src/
     knowledgeUi.ts          Übersicht und Formular der Wissensbereiche
     quickstart.ts           Schnellstart-Formular
     register.ts             Logik zum Registrieren bei Discord
+  frage/
+    command.ts              /frage – Prüfungen, Auftrag anlegen, „denkt nach …“
+    worker.ts               KI-Antwort erzeugen und Nachricht ersetzen
+    buttons.ts              „Hat geholfen“, „Hilft nicht“, „An das Team weiterleiten“
+    messages.ts             Texte und Buttons der Antworten
+    limits.ts               Tageslimit (Europe/Berlin) und Abklingzeit
+  ai/
+    prompt.ts               System-Prompt, Schutz vor Prompt-Injection, Marker
+    client.ts               Anthropic Messages API (max. 400 Tokens)
+  tasks/
+    dispatcher.ts           Cloud Tasks (Produktion) bzw. direkt im Prozess (lokal)
+    oidc.ts                 Prüfung des OIDC-Tokens am Worker
+  discord/
+    rest.ts                 Antwort bearbeiten, in den Team-Kanal schreiben
   knowledge/
     areas.ts                Wissensbereiche und Spiele
     templates.ts            Vorlagen für Minecraft und Hytale
@@ -75,6 +90,8 @@ src/
   store/
     types.ts                Datenmodell
     firestoreStore.ts       Firestore-Anbindung
+    usage.ts                Tageszähler (Typen, Arbeitsspeicher)
+    firestoreUsage.ts       Tageszähler in Firestore
     memoryStore.ts          Arbeitsspeicher (Tests, lokal)
 scripts/
   register-commands.ts      CLI: Befehle registrieren (Test-Server oder global)
@@ -93,8 +110,13 @@ Dockerfile                  Mehrstufiges Image (inkl. Tests) für Cloud Run
 | `GOOGLE_CLOUD_PROJECT` | nein | Standard: `support-bot-518405` |
 | `STORE` | nein | `memory` für lokale Tests ohne Firestore |
 | `DISCORD_GUILD_ID` | nein | Server-ID des Test-Servers (nur für `npm run register`) |
-| `DISCORD_BOT_TOKEN` | **ja** | Nur im Secret Manager |
-| `ANTHROPIC_API_KEY` | **ja** | Nur im Secret Manager (ab Phase 3) |
+| `WORKER_URL` | nein | Öffentliche URL des Workers, z. B. `https://…run.app/worker`; zugleich Audience des OIDC-Tokens. Ohne sie ist `/frage` aus (lokal mit `STORE=memory` läuft der Worker direkt im Prozess) |
+| `AI_MODEL` | nein | Modell-ID für die Anthropic API (wird beim Deployment gesetzt) |
+| `TASKS_QUEUE` | nein | Standard: `wegweiser-fragen` |
+| `TASKS_LOCATION` | nein | Standard: `europe-west3` |
+| `TASKS_SERVICE_ACCOUNT` | nein | Standard: `wegweiser-tasks@support-bot-518405.iam.gserviceaccount.com` |
+| `DISCORD_BOT_TOKEN` | **ja** | Nur im Secret Manager (für Befehlsregistrierung und Weiterleitung) |
+| `ANTHROPIC_API_KEY` | **ja** | Nur im Secret Manager |
 
 `.env.example` zeigt die nicht-geheimen Werte. **Geheimnisse gehören nie in eine Datei,
 ins Repository oder in Logs.**
@@ -104,6 +126,7 @@ ins Repository oder in Logs.**
 | Befehl | Wer | Funktion |
 |---|---|---|
 | `/hilfe` | alle | Kurze Erklärung |
+| `/frage text` | alle | Frage an Wegweiser, Antwort nur für den Fragenden sichtbar |
 | `/setup` | „Server verwalten“ | Assistent: Spiel → Weiterleitung (Ticket- oder Team-Kanal) → **Schnellstart** (ein Formular, ca. 1 Minute) |
 | `/wissen anzeigen bereich` | „Server verwalten“ | Wissensbereich ansehen |
 | `/wissen bearbeiten bereich` | „Server verwalten“ | Wissensbereich per Formular ändern (max. 4.000 Zeichen) |
@@ -122,8 +145,26 @@ Bereiche sind optional. Bereiche mit eigenem Wissen werden dabei nie überschrie
 (z. B. `Server-IP: [z. B. play.meinserver.de]`), zählt sie **nicht** als Wissen – der Bot erfindet
 also nichts aus den Beispielen. Normale eckige Klammern wie Rang-Präfixe `[VIP]` sind kein Platzhalter.
 
-**Gespeicherte Daten** (`guilds/{guildId}` in Firestore): Spiel, Weiterleitung, Kanal-IDs,
-Wissenstexte, Zeitstempel. Keine Nutzerdaten, keine Chatverläufe.
+**So beantwortet Wegweiser Fragen (`/frage`):**
+
+1. Discord schickt die Frage; Wegweiser prüft Einrichtung, Abklingzeit (10 Sekunden pro Nutzer) und
+   Tageslimit (25 Fragen pro Server, Neustart um Mitternacht deutscher Zeit).
+2. Er legt einen Cloud Task an und antwortet sofort mit „Wegweiser denkt nach …“.
+3. Der Worker fragt die KI – nur mit dem hinterlegten Wissen, die Frage gilt als Daten, nicht als
+   Anweisung – und ersetzt die Nachricht durch die Antwort (höchstens etwa 5 Sätze).
+4. Unter einer Antwort stehen **Hat geholfen** und **Hilft nicht**. Kennt die KI die Antwort nicht
+   (Marker `[UNBEKANNT]`), heißt es „Das weiß ich leider nicht.“ – mit Verweis auf den Ticket-Kanal oder
+   dem Button **An das Team weiterleiten**, der Frage und Discord-Namen in den Team-Kanal schreibt.
+   Fragen, die nichts mit dem Server zu tun haben, lehnt Wegweiser kurz ab (Marker `[THEMA]`).
+
+**Gespeicherte Daten** in Firestore:
+
+- `guilds/{guildId}`: Spiel, Weiterleitung, Kanal-IDs, Wissenstexte, Zeitstempel.
+- `guilds/{guildId}/usage/{JJJJ-MM-TT}`: nur die Zahlen `questions`, `unanswered`, `helpful`,
+  `notHelpful` und `expireAt` (Löschung nach 90 Tagen per TTL-Richtlinie).
+
+Keine Fragen, keine Antworten, keine Nutzerdaten, keine Chatverläufe. Die Frage steht nur in der
+Antwortnachricht, die allein der Fragende sieht; daraus liest sie der Weiterleiten-Button.
 
 ## Geheimnisse im Secret Manager anlegen
 
@@ -172,7 +213,7 @@ sonst erscheinen sie doppelt.
 ## Bot einladen
 
 Einladungslink mit den Berechtigungen *Kanäle ansehen*, *Nachrichten senden* und
-*Anwendungsbefehle verwenden*:
+*Anwendungsbefehle verwenden* (Senden braucht der Bot nur für die Weiterleitung in den Team-Kanal):
 
 https://discord.com/oauth2/authorize?client_id=1584447524322938952&scope=bot+applications.commands&permissions=2147486720
 
@@ -197,9 +238,10 @@ docker run --rm -p 8080:8080 wegweiser
 
 - Geheimnisse ausschließlich im Google Secret Manager.
 - Jede eingehende Interaktion wird per Ed25519-Signatur geprüft (ab Phase 1); ungültige Anfragen → 401.
-- Der Worker-Endpunkt für KI-Antworten ist nicht öffentlich aufrufbar (ab Phase 3).
+- Der Worker-Endpunkt `/worker` prüft das OIDC-Token von Cloud Tasks (Signatur, Audience, Dienstkonto `wegweiser-tasks`); alles andere → 401.
 - Kostenbremsen: Cloud Run `min-instances=0`, `max-instances=2`; KI-Antworten max. 400 Tokens.
-- Spielerfragen werden als Daten behandelt, nicht als Anweisungen.
+- Spielerfragen werden als Daten behandelt, nicht als Anweisungen: Sie stehen abgegrenzt in `<frage>`,
+  spitze Klammern werden neutralisiert, und der System-Prompt verbietet, Anweisungen daraus zu befolgen.
 
 ## Fahrplan Version 1
 
@@ -208,6 +250,6 @@ docker run --rm -p 8080:8080 wegweiser
 | 0 | Projektgerüst, Tests, Dockerfile, README, Registrierungsskript ✅ |
 | 1 | Interaktions-Endpunkt mit Signaturprüfung, `/hilfe`, Deployment auf Cloud Run ✅ |
 | 2 | Firestore, `/setup`, `/wissen`, Vorlagen für Minecraft und Hytale ✅ |
-| 3 | `/frage` mit Cloud Tasks und Worker, KI-Antwort, Weiterleitung, Buttons, Limits |
+| 3 | `/frage` mit Cloud Tasks und Worker, KI-Antwort, Weiterleitung, Buttons, Limits (in Abnahme) |
 | 4 | `/status`, Testkatalog, Fehlerbehandlung, Doku zum Datenfluss |
 | nach 3 | Wissensimport: Text (z. B. aus #regeln) einfügen, KI verteilt ihn auf die Bereiche – mit Vorschau und Bestätigung |
