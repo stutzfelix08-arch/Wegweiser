@@ -54,7 +54,8 @@ Voraussetzung: Der Branch `main` existiert im Repository.
    - Build-Typ: **Dockerfile**, Speicherort `/Dockerfile`
    - Speichern.
 3. Dienstname: `wegweiser`, Region: **europe-west3 (Frankfurt)**.
-4. Authentifizierung: **Öffentlichen Zugriff zulassen** (Discord muss den Endpunkt erreichen;
+4. Authentifizierung: **Öffentlichen Zugriff zulassen** (prüfen, ob es übernommen wurde – sonst siehe
+   Fehlersuche „403 Forbidden“; Discord muss den Endpunkt erreichen;
    jede Anfrage wird im Code per Signatur geprüft).
 5. Abrechnung: **Anfragebasiert**.
 6. Dienst-Skalierung / Autoscaling: **Mindestanzahl Instanzen 0**, **Maximalanzahl Instanzen 2**.
@@ -82,7 +83,8 @@ Die Einstellungen aus Schritt 3–7 bleiben bei jedem neuen Deployment erhalten.
 
    Erwartet: `{"status":"ok"}` und darunter die Interactions Endpoint URL.
 2. Im [Discord-Entwicklerportal](https://discord.com/developers/applications/1584447524322938952/information)
-   unter **Interactions Endpoint URL** die URL `https://…run.app/interactions` eintragen und
+   unter **Allgemeine Informationen → Endpunkt-URL für Interaktionen** (*Interactions Endpoint URL*,
+   unter dem Public Key – **nicht** unter „WebHooks“) die URL `https://…run.app/interactions` eintragen und
    **Änderungen speichern**. Discord schickt dabei Test-Anfragen (gültig und ungültig signiert) –
    nur wenn beide richtig beantwortet werden, lässt sich speichern.
 3. Bot auf „Shortwave Square“ einladen:
@@ -127,6 +129,7 @@ Das stoppt keine Kosten, schickt dir aber rechtzeitig eine E-Mail.
 | Deploy-Schritt: „Permission denied“ | Dem Cloud-Build-Dienstkonto fehlen *Cloud Run Admin* und *Dienstkontonutzer* (auf `wegweiser-run`) |
 | Öffentlicher Zugriff nicht möglich | Organisationsrichtlinie „Domain Restricted Sharing“ – mir Bescheid geben |
 | Discord: URL lässt sich nicht speichern | `/health` prüfen; ist der Dienst erreichbar? Logs in Cloud Run ansehen |
+| „Die Anwendung reagiert nicht“, in den Logs kein `POST /interactions` | URL im falschen Feld (z. B. „WebHooks“) – sie gehört unter *Allgemeine Informationen → Endpunkt-URL für Interaktionen* |
 | `/hilfe` erscheint nicht | Schritt D ausgeführt? Discord-App neu laden (Strg+R) |
 
 ### Build-Dienstkonto darf GitHub-Quelle nicht lesen (FETCHSOURCE 403)
