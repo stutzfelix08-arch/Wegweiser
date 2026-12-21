@@ -1,6 +1,8 @@
 # syntax=docker/dockerfile:1
+# Wird von Cloud Build (Continuous Deployment) bei jedem Push auf main gebaut.
 
-# --- Build-Stufe: TypeScript kompilieren ---
+# --- Build-Stufe: prüfen, testen, kompilieren ---
+# Schlagen Typprüfung oder Tests fehl, bricht der Build ab und es wird NICHT deployt.
 FROM node:24-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
@@ -8,7 +10,8 @@ RUN npm ci
 COPY tsconfig.json ./
 COPY src ./src
 COPY scripts ./scripts
-RUN npm run build
+COPY test ./test
+RUN npm run typecheck && npm test && npm run build
 
 # --- Laufzeit-Stufe: nur Produktionsabhängigkeiten ---
 FROM node:24-slim
