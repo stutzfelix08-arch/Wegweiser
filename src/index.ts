@@ -5,8 +5,7 @@ import { Cooldown } from './frage/limits.js';
 import type { WorkerDeps } from './frage/types.js';
 import { processQuestion } from './frage/worker.js';
 import { createAppServer, type WorkerEndpoint } from './server.js';
-import { createFirestore, FirestoreGuildStore } from './store/firestoreStore.js';
-import { FirestoreUsageStore } from './store/firestoreUsage.js';
+import { lazyFirestoreStores } from './store/lazyFirestore.js';
 import { MemoryGuildStore } from './store/memoryStore.js';
 import type { GuildStore } from './store/types.js';
 import { MemoryUsageStore, type UsageStore } from './store/usage.js';
@@ -22,9 +21,7 @@ if (config.store === 'memory') {
   store = new MemoryGuildStore();
   usage = new MemoryUsageStore();
 } else {
-  const db = createFirestore(config.projectId);
-  store = new FirestoreGuildStore(db);
-  usage = new FirestoreUsageStore(db);
+  ({ store, usage } = lazyFirestoreStores(config.projectId));
 }
 
 // Geheimnisse kommen als Umgebungsvariablen aus dem Secret Manager und werden nie geloggt.
@@ -37,9 +34,10 @@ const workerDeps: WorkerDeps = { store, usage, discord, ai, applicationId: confi
 const runJob = (job: QuestionJob) => processQuestion(job, workerDeps);
 
 let dispatcher: Dispatcher | undefined;
+let tasks: CloudTasksDispatcher | undefined;
 let worker: WorkerEndpoint | undefined;
 if (config.workerUrl) {
-  dispatcher = new CloudTasksDispatcher({
+  dispatcher = tasks = new CloudTasksDispatcher({
     projectId: config.projectId,
     location: config.tasksLocation,
     queue: config.tasksQueue,
@@ -59,7 +57,9 @@ if (config.workerUrl) {
 const server = createAppServer(config, { store, frage: { usage, discord, dispatcher, cooldown: new Cooldown() } }, worker);
 
 server.listen(config.port, () => {
-  console.log(`Wegweiser läuft auf Port ${config.port}`);
+  // Zeit seit Prozessstart – in den Cloud-Run-Logs als Kaltstartzeit ablesbar.
+  console.log(`Wegweiser läuft auf Port ${config.port} (bereit nach ${Math.round(process.uptime() * 1000)} ms)`);
+  tasks?.warmup();
 });
 
 function shutdown(signal: string): void {

@@ -1,4 +1,4 @@
-import Anthropic from '@anthropic-ai/sdk';
+import type Anthropic from '@anthropic-ai/sdk';
 
 /** Antwort-Obergrenze laut Bauauftrag (Kostenbremse). */
 export const MAX_ANSWER_TOKENS = 400;
@@ -14,17 +14,24 @@ export interface AiClient {
  * das Modell aus AI_MODEL.
  */
 export class AnthropicAiClient implements AiClient {
-  private readonly client: Anthropic;
+  private client?: Promise<Anthropic>;
 
   constructor(
     private readonly model: string,
     client?: Anthropic,
   ) {
-    this.client = client ?? new Anthropic({ timeout: 20_000, maxRetries: 1 });
+    if (client) this.client = Promise.resolve(client);
+  }
+
+  /** Das SDK wird erst beim ersten Aufruf geladen – so bleibt der Kaltstart kurz. */
+  private getClient(): Promise<Anthropic> {
+    this.client ??= import('@anthropic-ai/sdk').then(({ default: Sdk }) => new Sdk({ timeout: 20_000, maxRetries: 1 }));
+    return this.client;
   }
 
   async complete(system: string, user: string): Promise<string> {
-    const response = await this.client.messages.create({
+    const client = await this.getClient();
+    const response = await client.messages.create({
       model: this.model,
       max_tokens: MAX_ANSWER_TOKENS,
       // Kein Nachdenken: kurze Faktenantworten, die 400 Tokens gehören ganz der Antwort.
