@@ -187,3 +187,25 @@ gcloud run services update wegweiser --project=support-bot-518405 --region=europ
 ```
 
 Sicher bleibt der Endpunkt trotzdem: Jede Interaktion ohne gültige Discord-Signatur wird mit 401 abgelehnt.
+
+### Dienstkonto `wegweiser-run` „does not exist“
+
+Schritt A3 fehlt. Konto anlegen, Rolle vergeben und den Dienst darauf umstellen:
+
+```bash
+gcloud iam service-accounts create wegweiser-run --display-name="Wegweiser (Cloud Run)" --project=support-bot-518405
+```
+
+```bash
+gcloud projects add-iam-policy-binding support-bot-518405 --member="serviceAccount:wegweiser-run@support-bot-518405.iam.gserviceaccount.com" --role="roles/datastore.user" --condition=None
+```
+
+```bash
+gcloud run services update wegweiser --project=support-bot-518405 --region=europe-west3 --service-account=wegweiser-run@support-bot-518405.iam.gserviceaccount.com
+```
+
+Prüfen, welches Konto der Dienst nutzt:
+
+```bash
+gcloud run services describe wegweiser --project=support-bot-518405 --region=europe-west3 --format='value(spec.template.spec.serviceAccountName)'
+```
