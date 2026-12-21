@@ -9,7 +9,7 @@ hinterlegt, und leitet unbeantwortete Fragen an den Ticket- oder Team-Kanal weit
 - **Betrieb:** Google Cloud Run (`europe-west3`, Frankfurt), Daten in Firestore, KI über die Anthropic API.
 - **Datensparsam:** Es werden keine Chatverläufe gespeichert.
 
-> Stand: **Phase 0** – Projektgerüst, Tests, Dockerfile, Skript zum Registrieren der Befehle.
+> Stand: **Phase 1** – Interaktions-Endpunkt mit Signaturprüfung, `/hilfe`, Deployment auf Cloud Run.
 
 ## Voraussetzungen
 
@@ -28,6 +28,13 @@ npm start          # Server auf http://localhost:8080
 
 Gesundheitsprüfung: `curl http://localhost:8080/health` → `{"status":"ok"}`
 
+Endpunkte:
+
+| Pfad | Zweck |
+|---|---|
+| `GET /health` | Gesundheitsprüfung |
+| `POST /interactions` | Discord-Interaktionen; ohne gültige Ed25519-Signatur → `401` |
+
 Weitere Befehle:
 
 | Befehl | Zweck |
@@ -42,13 +49,19 @@ Weitere Befehle:
 ```
 src/
   index.ts                  Startpunkt (HTTP-Server, sauberes Herunterfahren)
-  server.ts                 Routing der HTTP-Anfragen
+  server.ts                 Routing, Signaturprüfung, Größenlimit
   config.ts                 Nicht-geheime Konfiguration
+  interactions/
+    handler.ts              Verteilt Interaktionen auf die Befehle
+    messages.ts             Antwort-Hilfsfunktionen (z. B. ephemeral)
+    types.ts                Typen der Discord-Interaktionen
   commands/
     definitions.ts          Definition der Slash-Befehle
+    hilfe.ts                /hilfe
     register.ts             Logik zum Registrieren bei Discord
 scripts/
   register-commands.ts      CLI: Befehle registrieren (Test-Server oder global)
+  deploy.sh                 Deployment auf Cloud Run
 test/                       Vitest-Tests
 Dockerfile                  Mehrstufiges Image für Cloud Run
 ```
@@ -92,10 +105,10 @@ printf '%s' 'TOKEN' | gcloud secrets versions add DISCORD_BOT_TOKEN --data-file=
 
 Der Token wird direkt aus dem Secret Manager gelesen und nur an Discord geschickt.
 
-**Test-Server** (sofort sichtbar):
+**Test-Server „Shortwave Square“** (sofort sichtbar):
 
 ```bash
-DISCORD_BOT_TOKEN="$(gcloud secrets versions access latest --secret=DISCORD_BOT_TOKEN --project=support-bot-518405)" npm run register -- --guild SERVER_ID
+DISCORD_BOT_TOKEN="$(gcloud secrets versions access latest --secret=DISCORD_BOT_TOKEN --project=support-bot-518405)" npm run register -- --guild 1459846211166011545
 ```
 
 **Global** (für alle Server, Verbreitung kann bis zu einer Stunde dauern):
@@ -117,6 +130,30 @@ Einladungslink mit den Berechtigungen *Kanäle ansehen*, *Nachrichten senden* un
 *Anwendungsbefehle verwenden*:
 
 https://discord.com/oauth2/authorize?client_id=1584447524322938952&scope=bot+applications.commands&permissions=2147486720
+
+## Deployment auf Cloud Run
+
+Am einfachsten in der [Google Cloud Shell](https://shell.cloud.google.com) (dort sind `gcloud`,
+`git` und Node.js bereits angemeldet bzw. installiert):
+
+```bash
+git clone https://github.com/stutzfelix08-arch/wegweiser.git && cd wegweiser
+```
+
+```bash
+bash scripts/deploy.sh
+```
+
+Das Skript aktiviert Artifact Registry (für das Container-Image), legt ein eigenes
+Dienstkonto `wegweiser-run` ohne Zusatzrechte an und deployt den Dienst `wegweiser` mit
+`min-instances=0` und `max-instances=2`. Am Ende gibt es die **Interactions Endpoint URL** aus
+(`https://…run.app/interactions`).
+
+Danach im [Discord-Entwicklerportal](https://discord.com/developers/applications/1584447524322938952/information)
+unter *General Information → Interactions Endpoint URL* diese URL eintragen und speichern.
+Discord prüft dabei selbst, dass der Endpunkt Signaturen korrekt prüft.
+
+Aktualisieren: `git pull` und erneut `bash scripts/deploy.sh`.
 
 ## Docker
 
