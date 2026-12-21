@@ -123,7 +123,20 @@ Das stoppt keine Kosten, schickt dir aber rechtzeitig eine E-Mail.
 | Problem | Ursache / Lösung |
 |---|---|
 | Build schlägt fehl | Log in Cloud Build ansehen; oft schlägt ein Test fehl → mir den Log-Ausschnitt schicken |
+| FETCHSOURCE: `developerconnect.gitRepositoryLinks.fetchReadToken` denied | Dem Build-Dienstkonto fehlt `roles/developerconnect.readTokenAccessor` – siehe Befehle unten |
 | Deploy-Schritt: „Permission denied“ | Dem Cloud-Build-Dienstkonto fehlen *Cloud Run Admin* und *Dienstkontonutzer* (auf `wegweiser-run`) |
 | Öffentlicher Zugriff nicht möglich | Organisationsrichtlinie „Domain Restricted Sharing“ – mir Bescheid geben |
 | Discord: URL lässt sich nicht speichern | `/health` prüfen; ist der Dienst erreichbar? Logs in Cloud Run ansehen |
 | `/hilfe` erscheint nicht | Schritt D ausgeführt? Discord-App neu laden (Strg+R) |
+
+### Build-Dienstkonto darf GitHub-Quelle nicht lesen (FETCHSOURCE 403)
+
+```bash
+SA="$(gcloud builds triggers list --project=support-bot-518405 --region=europe-west3 --format='value(serviceAccount)' | head -1 | sed 's#.*/##')"; [ -z "$SA" ] && SA="1078186713867-compute@developer.gserviceaccount.com"; echo "$SA"
+```
+
+```bash
+gcloud projects add-iam-policy-binding support-bot-518405 --member="serviceAccount:$SA" --role="roles/developerconnect.readTokenAccessor" --condition=None
+```
+
+Danach in Cloud Build den Trigger erneut **ausführen** (ggf. 1–2 Minuten warten, bis die Rolle wirkt).
