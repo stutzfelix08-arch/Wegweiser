@@ -1,5 +1,6 @@
 import { handleHilfe } from '../commands/hilfe.js';
 import { EDIT_PREFIX, SAVE_PREFIX } from '../commands/knowledgeUi.js';
+import { handleQuickstartButton, handleQuickstartModal, QUICKSTART_BUTTON_ID, QUICKSTART_MODAL_ID } from '../commands/quickstart.js';
 import { handleSetupCommand, handleSetupComponent } from '../commands/setup.js';
 import { handleWissenCommand, handleWissenEditButton, handleWissenModal } from '../commands/wissen.js';
 import type { GuildStore } from '../store/types.js';
@@ -44,11 +45,13 @@ async function route(interaction: Interaction, deps: Deps): Promise<InteractionR
       }
 
     case InteractionKind.Component:
+      if (customId === QUICKSTART_BUTTON_ID) return handleQuickstartButton(interaction, deps.store);
       if (customId.startsWith('setup:')) return handleSetupComponent(interaction, deps.store);
       if (customId.startsWith(EDIT_PREFIX)) return handleWissenEditButton(interaction, deps.store);
       return ephemeral('Diese Aktion kenne ich nicht.');
 
     case InteractionKind.ModalSubmit:
+      if (customId === QUICKSTART_MODAL_ID) return handleQuickstartModal(interaction, deps.store);
       if (customId.startsWith(SAVE_PREFIX)) return handleWissenModal(interaction, deps.store);
       return ephemeral('Dieses Formular kenne ich nicht.');
 

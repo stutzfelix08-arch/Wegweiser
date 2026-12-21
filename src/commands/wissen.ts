@@ -2,7 +2,8 @@ import { AREA_LABELS, isAreaId, MAX_AREA_LENGTH, type AreaId } from '../knowledg
 import { containsPlaceholder } from '../knowledge/placeholders.js';
 import { ButtonStyle, ComponentType } from '../interactions/discord.js';
 import { ephemeral, updateMessage } from '../interactions/messages.js';
-import type { Interaction, InteractionResponse, ModalComponent } from '../interactions/types.js';
+import { findModalValue } from '../interactions/modal.js';
+import type { Interaction, InteractionResponse } from '../interactions/types.js';
 import type { GuildStore } from '../store/types.js';
 import { areaStatus, EDIT_PREFIX, knowledgeModal, knowledgeOverview, SAVE_PREFIX, TEXT_INPUT_ID } from './knowledgeUi.js';
 
@@ -54,16 +55,6 @@ export async function handleWissenEditButton(interaction: Interaction, store: Gu
   const area = interaction.data?.custom_id?.slice(EDIT_PREFIX.length);
   if (!isAreaId(area)) return ephemeral('Unbekannter Bereich.');
   return knowledgeModal(area, await store.get(interaction.guild_id!));
-}
-
-/** Sucht den Wert eines Textfelds – unterstützt Action-Row- und Label-Layout. */
-export function findModalValue(components: ModalComponent[] | undefined, customId: string): string | undefined {
-  for (const c of components ?? []) {
-    if (c.custom_id === customId && typeof c.value === 'string') return c.value;
-    const nested = findModalValue([...(c.components ?? []), ...(c.component ? [c.component] : [])], customId);
-    if (nested !== undefined) return nested;
-  }
-  return undefined;
 }
 
 /** Formular abgeschickt → speichern. */

@@ -9,6 +9,8 @@ import type { GuildConfig } from '../store/types.js';
 export const EDIT_PREFIX = 'wissen:edit:';
 export const SAVE_PREFIX = 'wissen:save:';
 export const TEXT_INPUT_ID = 'text';
+export const QUICKSTART_BUTTON_ID = 'setup:quick';
+export const QUICKSTART_MODAL_ID = 'setup:quicksave';
 
 export type AreaStatus = 'fertig' | 'teilweise' | 'offen';
 
@@ -24,6 +26,9 @@ const STATUS_TEXT: Record<AreaStatus, string> = {
   offen: 'noch leer bzw. nur Vorlage',
 };
 
+/** Bereiche, die der Schnellstart abdeckt – alle anderen sind optional. */
+const CORE_AREAS: readonly AreaId[] = ['allgemein'];
+
 export function routingSummary(config: GuildConfig): string {
   if (config.routing === 'ticket' && config.ticketChannelId) return `Ticket-Kanal <#${config.ticketChannelId}>`;
   if (config.routing === 'team' && config.teamChannelId) return `Team-Kanal <#${config.teamChannelId}>`;
@@ -34,16 +39,20 @@ export function routingSummary(config: GuildConfig): string {
 export function knowledgeOverview(config: GuildConfig, intro: string): MessageBody {
   const lines = AREA_IDS.map((id) => {
     const s = areaStatus(config.knowledge[id]);
-    return `${STATUS_ICON[s]} **${AREA_LABELS[id]}** – ${STATUS_TEXT[s]}`;
+    const optional = s === 'offen' && !CORE_AREAS.includes(id) ? ' (optional)' : '';
+    return `${STATUS_ICON[s]} **${AREA_LABELS[id]}** – ${STATUS_TEXT[s]}${optional}`;
   });
+  const coreDone = CORE_AREAS.every((id) => areaStatus(config.knowledge[id]) !== 'offen');
   const game = config.game ? GAME_LABELS[config.game] : 'nicht gewählt';
   const content = [
     intro,
     '',
     `Spiel: **${game}** · Weiterleitung: ${routingSummary(config)}`,
     '',
-    '**Wissen ausfüllen** – klicke auf einen Bereich. Ersetze die Platzhalter in [eckigen Klammern] durch eure Angaben; ' +
-      'Zeilen mit Platzhaltern kennt der Bot nicht. Am wichtigsten ist **Allgemein**.',
+    coreDone
+      ? '**Wissen ergänzen (optional)** – klicke auf einen Bereich. Platzhalter in [eckigen Klammern] kennt der Bot nicht.'
+      : '**Am schnellsten:** Klicke auf **Schnellstart** und fülle ein kurzes Formular aus (ca. 1 Minute). ' +
+        'Die übrigen Bereiche sind optional und jederzeit ergänzbar.',
     '',
     ...lines,
   ].join('\n');
@@ -58,9 +67,17 @@ export function knowledgeOverview(config: GuildConfig, intro: string): MessageBo
       custom_id: `${EDIT_PREFIX}${id}`,
     };
   });
+  const quickstart = {
+    type: ComponentType.Button,
+    style: coreDone ? ButtonStyle.Secondary : ButtonStyle.Success,
+    label: coreDone ? 'Schnellstart erneut' : 'Schnellstart (1 Minute)',
+    emoji: { name: '⚡' },
+    custom_id: QUICKSTART_BUTTON_ID,
+  };
   return {
     content,
     components: [
+      { type: ComponentType.ActionRow, components: [quickstart] },
       { type: ComponentType.ActionRow, components: buttons.slice(0, 3) },
       { type: ComponentType.ActionRow, components: buttons.slice(3) },
     ],

@@ -1,5 +1,5 @@
 import { AREA_IDS, GAME_LABELS, isGame, type Game } from '../knowledge/areas.js';
-import { isUntouchedTemplate, TEMPLATES } from '../knowledge/templates.js';
+import { isReplaceable, TEMPLATES } from '../knowledge/templates.js';
 import { isSnowflake } from './register.js';
 import { ChannelType, ComponentType } from '../interactions/discord.js';
 import { ephemeral, updateMessage, type MessageBody } from '../interactions/messages.js';
@@ -104,7 +104,7 @@ export function templateUpdates(config: GuildConfig | null, game: Game): Knowled
   const updates: Knowledge = {};
   for (const area of AREA_IDS) {
     const current = config?.knowledge[area];
-    if (current === undefined || current.trim() === '' || isUntouchedTemplate(current)) {
+    if (isReplaceable(current)) {
       updates[area] = TEMPLATES[game][area];
     }
   }
