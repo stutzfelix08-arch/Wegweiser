@@ -55,6 +55,7 @@ src/
   interactions/
     handler.ts              Verteilt Interaktionen auf die Befehle
     messages.ts             Antwort-Hilfsfunktionen (z. B. ephemeral)
+    modal.ts                Werte aus Formularen lesen
     types.ts                Typen der Discord-Interaktionen
     discord.ts              Konstanten der Discord-API
     permissions.ts          Serverseitige Rechteprüfung („Server verwalten“)
@@ -64,10 +65,12 @@ src/
     setup.ts                /setup – Einrichtungsassistent
     wissen.ts               /wissen und Formulare zum Bearbeiten
     knowledgeUi.ts          Übersicht und Formular der Wissensbereiche
+    quickstart.ts           Schnellstart-Formular
     register.ts             Logik zum Registrieren bei Discord
   knowledge/
     areas.ts                Wissensbereiche und Spiele
     templates.ts            Vorlagen für Minecraft und Hytale
+    templatesLegacy.ts      Frühere Vorlagen (zum Wiedererkennen)
     placeholders.ts         Erkennung nicht ersetzter Platzhalter
   store/
     types.ts                Datenmodell
@@ -101,7 +104,7 @@ ins Repository oder in Logs.**
 | Befehl | Wer | Funktion |
 |---|---|---|
 | `/hilfe` | alle | Kurze Erklärung |
-| `/setup` | „Server verwalten“ | Assistent: Spiel → Weiterleitung (Ticket- oder Team-Kanal) → Wissen ausfüllen |
+| `/setup` | „Server verwalten“ | Assistent: Spiel → Weiterleitung (Ticket- oder Team-Kanal) → **Schnellstart** (ein Formular, ca. 1 Minute) |
 | `/wissen anzeigen bereich` | „Server verwalten“ | Wissensbereich ansehen |
 | `/wissen bearbeiten bereich` | „Server verwalten“ | Wissensbereich per Formular ändern (max. 4.000 Zeichen) |
 
@@ -109,6 +112,10 @@ Admin-Befehle sind per `default_member_permissions` für „Server verwalten“ 
 zusätzlich serverseitig geprüft.
 
 **Wissensbereiche:** Allgemein · Regeln · Ränge & Shop · Bann & Einspruch · Whitelist & Beitritt · Sonstiges.
+
+**Schnellstart:** Ein Formular mit Servername, Adresse, Version, Website/Shop und den wichtigsten
+Regeln füllt *Allgemein*, *Regeln* und *Ränge & Shop*. Danach ist Wegweiser einsatzbereit; die übrigen
+Bereiche sind optional. Bereiche mit eigenem Wissen werden dabei nie überschrieben.
 
 **Platzhalter:** Die Vorlagen enthalten Platzhalter wie `[z. B. play.meinserver.de]` oder
 `[Hinweis: …]`. Solange eine Zeile nur aus Bezeichnung und Platzhalter besteht
