@@ -1,0 +1,30 @@
+{
+  "name": "wegweiser",
+  "version": "0.1.0",
+  "description": "Wegweiser – deutscher KI-Support-Bot für Minecraft- und Hytale-Server (Discord, nur Interaktionen)",
+  "private": true,
+  "type": "module",
+  "main": "dist/src/index.js",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/src/index.js",
+    "dev": "tsx watch src/index.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "register": "tsx scripts/register-commands.ts"
+  },
+  "license": "UNLICENSED",
+  "dependencies": {
+    "discord-interactions": "^4.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}

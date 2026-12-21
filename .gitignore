@@ -1,0 +1,13 @@
+node_modules/
+dist/
+coverage/
+*.log
+.DS_Store
+
+# Geheimnisse niemals committen
+.env
+.env.*
+!.env.example
+*.key
+*-key.json
+service-account*.json
