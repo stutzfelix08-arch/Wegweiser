@@ -9,7 +9,7 @@ hinterlegt, und leitet unbeantwortete Fragen an den Ticket- oder Team-Kanal weit
 - **Betrieb:** Google Cloud Run (`europe-west3`, Frankfurt), Daten in Firestore, KI über die Anthropic API.
 - **Datensparsam:** Es werden keine Chatverläufe gespeichert.
 
-> Stand: **Phase 1** – Interaktions-Endpunkt mit Signaturprüfung, `/hilfe`, Deployment auf Cloud Run.
+> Stand: **Phase 2** – Firestore, Einrichtungsassistent `/setup`, `/wissen`, Vorlagen für Minecraft und Hytale.
 
 ## Voraussetzungen
 
@@ -23,7 +23,8 @@ hinterlegt, und leitet unbeantwortete Fragen an den Ticket- oder Team-Kanal weit
 npm ci
 npm run build      # TypeScript kompilieren
 npm test           # Tests (Vitest)
-npm start          # Server auf http://localhost:8080
+npm start          # Server auf http://localhost:8080 (braucht Google-Zugang für Firestore)
+STORE=memory npm start   # ohne Google-Zugang: Daten nur im Arbeitsspeicher
 ```
 
 Gesundheitsprüfung: `curl http://localhost:8080/health` → `{"status":"ok"}`
@@ -55,10 +56,23 @@ src/
     handler.ts              Verteilt Interaktionen auf die Befehle
     messages.ts             Antwort-Hilfsfunktionen (z. B. ephemeral)
     types.ts                Typen der Discord-Interaktionen
+    discord.ts              Konstanten der Discord-API
+    permissions.ts          Serverseitige Rechteprüfung („Server verwalten“)
   commands/
     definitions.ts          Definition der Slash-Befehle
     hilfe.ts                /hilfe
+    setup.ts                /setup – Einrichtungsassistent
+    wissen.ts               /wissen und Formulare zum Bearbeiten
+    knowledgeUi.ts          Übersicht und Formular der Wissensbereiche
     register.ts             Logik zum Registrieren bei Discord
+  knowledge/
+    areas.ts                Wissensbereiche und Spiele
+    templates.ts            Vorlagen für Minecraft und Hytale
+    placeholders.ts         Erkennung nicht ersetzter Platzhalter
+  store/
+    types.ts                Datenmodell
+    firestoreStore.ts       Firestore-Anbindung
+    memoryStore.ts          Arbeitsspeicher (Tests, lokal)
 scripts/
   register-commands.ts      CLI: Befehle registrieren (Test-Server oder global)
 test/                       Vitest-Tests
@@ -73,12 +87,36 @@ Dockerfile                  Mehrstufiges Image (inkl. Tests) für Cloud Run
 | `PORT` | nein | HTTP-Port (Cloud Run setzt ihn automatisch, Standard 8080) |
 | `DISCORD_APPLICATION_ID` | nein | Standard: `1584447524322938952` |
 | `DISCORD_PUBLIC_KEY` | nein | Zur Signaturprüfung; Standard ist der Key der Wegweiser-App |
+| `GOOGLE_CLOUD_PROJECT` | nein | Standard: `support-bot-518405` |
+| `STORE` | nein | `memory` für lokale Tests ohne Firestore |
 | `DISCORD_GUILD_ID` | nein | Server-ID des Test-Servers (nur für `npm run register`) |
 | `DISCORD_BOT_TOKEN` | **ja** | Nur im Secret Manager |
 | `ANTHROPIC_API_KEY` | **ja** | Nur im Secret Manager (ab Phase 3) |
 
 `.env.example` zeigt die nicht-geheimen Werte. **Geheimnisse gehören nie in eine Datei,
 ins Repository oder in Logs.**
+
+## Befehle und Einrichtung
+
+| Befehl | Wer | Funktion |
+|---|---|---|
+| `/hilfe` | alle | Kurze Erklärung |
+| `/setup` | „Server verwalten“ | Assistent: Spiel → Weiterleitung (Ticket- oder Team-Kanal) → Wissen ausfüllen |
+| `/wissen anzeigen bereich` | „Server verwalten“ | Wissensbereich ansehen |
+| `/wissen bearbeiten bereich` | „Server verwalten“ | Wissensbereich per Formular ändern (max. 4.000 Zeichen) |
+
+Admin-Befehle sind per `default_member_permissions` für „Server verwalten“ freigegeben und werden
+zusätzlich serverseitig geprüft.
+
+**Wissensbereiche:** Allgemein · Regeln · Ränge & Shop · Bann & Einspruch · Whitelist & Beitritt · Sonstiges.
+
+**Platzhalter:** Die Vorlagen enthalten Platzhalter wie `[z. B. play.meinserver.de]` oder
+`[Hinweis: …]`. Solange eine Zeile nur aus Bezeichnung und Platzhalter besteht
+(z. B. `Server-IP: [z. B. play.meinserver.de]`), zählt sie **nicht** als Wissen – der Bot erfindet
+also nichts aus den Beispielen. Normale eckige Klammern wie Rang-Präfixe `[VIP]` sind kein Platzhalter.
+
+**Gespeicherte Daten** (`guilds/{guildId}` in Firestore): Spiel, Weiterleitung, Kanal-IDs,
+Wissenstexte, Zeitstempel. Keine Nutzerdaten, keine Chatverläufe.
 
 ## Geheimnisse im Secret Manager anlegen
 
@@ -160,8 +198,8 @@ docker run --rm -p 8080:8080 wegweiser
 
 | Phase | Inhalt |
 |---|---|
-| 0 | Projektgerüst, Tests, Dockerfile, README, Registrierungsskript |
-| 1 | Interaktions-Endpunkt mit Signaturprüfung, `/hilfe`, Deployment auf Cloud Run |
-| 2 | Firestore, `/setup`, `/wissen`, Vorlagen für Minecraft und Hytale |
+| 0 | Projektgerüst, Tests, Dockerfile, README, Registrierungsskript ✅ |
+| 1 | Interaktions-Endpunkt mit Signaturprüfung, `/hilfe`, Deployment auf Cloud Run ✅ |
+| 2 | Firestore, `/setup`, `/wissen`, Vorlagen für Minecraft und Hytale ✅ |
 | 3 | `/frage` mit Cloud Tasks und Worker, KI-Antwort, Weiterleitung, Buttons, Limits |
 | 4 | `/status`, Testkatalog, Fehlerbehandlung, Doku zum Datenfluss |

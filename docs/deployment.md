@@ -112,6 +112,33 @@ Danach auf dem Server `/hilfe` eingeben.
 
 ---
 
+## E. Firestore (ab Phase 2)
+
+Wegweiser speichert pro Server die Einrichtung und das hinterlegte Wissen in Firestore
+(Native Mode, Frankfurt). Bei unserer Datenmenge bleibt das im kostenlosen Kontingent.
+
+**1. Firestore-API aktivieren**
+
+```bash
+gcloud services enable firestore.googleapis.com --project=support-bot-518405
+```
+
+**2. Datenbank anlegen** (Native Mode, Region Frankfurt – lässt sich später nicht ändern)
+
+```bash
+gcloud firestore databases create --location=europe-west3 --type=firestore-native --project=support-bot-518405
+```
+
+**3. Dem Dienstkonto Lese-/Schreibzugriff geben** (nur auf Firestore, nichts anderes)
+
+```bash
+gcloud projects add-iam-policy-binding support-bot-518405 --member="serviceAccount:wegweiser-run@support-bot-518405.iam.gserviceaccount.com" --role="roles/datastore.user" --condition=None
+```
+
+Danach den neuen Stand deployen (Push auf `main`) und die Befehle neu registrieren (Teil D).
+
+---
+
 ## Optional, empfohlen: Budget-Warnung
 
 [Abrechnung → Budgets & Benachrichtigungen](https://console.cloud.google.com/billing/budgets) →
@@ -130,6 +157,7 @@ Das stoppt keine Kosten, schickt dir aber rechtzeitig eine E-Mail.
 | Öffentlicher Zugriff nicht möglich | Organisationsrichtlinie „Domain Restricted Sharing“ – mir Bescheid geben |
 | Discord: URL lässt sich nicht speichern | `/health` prüfen; ist der Dienst erreichbar? Logs in Cloud Run ansehen |
 | „Die Anwendung reagiert nicht“, in den Logs kein `POST /interactions` | URL im falschen Feld (z. B. „WebHooks“) – sie gehört unter *Allgemeine Informationen → Endpunkt-URL für Interaktionen* |
+| `/setup` meldet „Da ist leider etwas schiefgelaufen“ | Firestore fehlt oder Dienstkonto ohne `roles/datastore.user` (Teil E); Details in den Cloud-Run-Logs |
 | `/hilfe` erscheint nicht | Schritt D ausgeführt? Discord-App neu laden (Strg+R) |
 
 ### Build-Dienstkonto darf GitHub-Quelle nicht lesen (FETCHSOURCE 403)
