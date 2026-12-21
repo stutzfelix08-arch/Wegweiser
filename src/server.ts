@@ -3,6 +3,16 @@ import { verifyKey } from 'discord-interactions';
 import type { Config } from './config.js';
 import { handleInteraction, type Deps } from './interactions/handler.js';
 import type { Interaction } from './interactions/types.js';
+import { isQuestionJob, type QuestionJob } from './tasks/dispatcher.js';
+import type { TaskVerifier } from './tasks/oidc.js';
+
+/** Worker-Endpunkt: nur mit gültigem OIDC-Token von Cloud Tasks erreichbar. */
+export interface WorkerEndpoint {
+  verify: TaskVerifier;
+  run: (job: QuestionJob) => Promise<void>;
+}
+
+const MAX_WORKER_BODY_BYTES = 16 * 1024;
 
 /** Discord-Interaktionen sind klein; alles darüber wird abgelehnt. */
 export const MAX_BODY_BYTES = 256 * 1024;
@@ -39,8 +49,9 @@ function header(req: IncomingMessage, name: string): string | undefined {
  * HTTP-Einstiegspunkt.
  *   GET  /health        – Gesundheitsprüfung
  *   POST /interactions  – Discord-Interaktionen (Signatur wird geprüft)
+ *   POST /worker        – KI-Antwort erzeugen (nur Cloud Tasks mit OIDC-Token)
  */
-export function createRequestHandler(config: Config, deps: Deps) {
+export function createRequestHandler(config: Config, deps: Deps, worker?: WorkerEndpoint) {
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const url = new URL(req.url ?? '/', 'http://localhost');
 
@@ -91,12 +102,39 @@ export function createRequestHandler(config: Config, deps: Deps) {
       return;
     }
 
+    if (url.pathname === '/worker') {
+      if (req.method !== 'POST') {
+        res.setHeader('Allow', 'POST');
+        sendJson(res, 405, { error: 'Methode nicht erlaubt' });
+        return;
+      }
+      // Erst das Token prüfen, dann überhaupt etwas lesen.
+      if (!worker || !(await worker.verify(header(req, 'authorization')))) {
+        sendJson(res, 401, { error: 'Nicht autorisiert' });
+        return;
+      }
+      let job: unknown;
+      try {
+        job = JSON.parse((await readRawBody(req, MAX_WORKER_BODY_BYTES)).toString('utf8'));
+      } catch {
+        sendJson(res, 400, { error: 'Ungültiger Auftrag' });
+        return;
+      }
+      if (!isQuestionJob(job)) {
+        sendJson(res, 400, { error: 'Ungültiger Auftrag' });
+        return;
+      }
+      await worker.run(job);
+      sendJson(res, 200, { status: 'ok' });
+      return;
+    }
+
     sendJson(res, 404, { error: 'Nicht gefunden' });
   };
 }
 
-export function createAppServer(config: Config, deps: Deps): Server {
-  const handler = createRequestHandler(config, deps);
+export function createAppServer(config: Config, deps: Deps, worker?: WorkerEndpoint): Server {
+  const handler = createRequestHandler(config, deps, worker);
   return createServer((req, res) => {
     handler(req, res).catch((err: unknown) => {
       // Bewusst nur die Fehlermeldung loggen – niemals Anfrageinhalte oder Tokens.
