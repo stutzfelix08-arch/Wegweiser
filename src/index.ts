@@ -59,7 +59,7 @@ const server = createAppServer(config, { store, frage: { usage, discord, dispatc
 server.listen(config.port, () => {
   // Zeit seit Prozessstart – in den Cloud-Run-Logs als Kaltstartzeit ablesbar.
   console.log(`Wegweiser läuft auf Port ${config.port} (bereit nach ${Math.round(process.uptime() * 1000)} ms)`);
-  tasks?.warmup();
+  if (process.env.K_SERVICE) tasks?.warmup(); // nur auf Cloud Run (dort gibt es den Metadatendienst)
 });
 
 function shutdown(signal: string): void {
