@@ -61,9 +61,9 @@ src/
     register.ts             Logik zum Registrieren bei Discord
 scripts/
   register-commands.ts      CLI: Befehle registrieren (Test-Server oder global)
-  deploy.sh                 Deployment auf Cloud Run
 test/                       Vitest-Tests
-Dockerfile                  Mehrstufiges Image für Cloud Run
+docs/deployment.md          Einrichtung von Continuous Deployment, Secrets, Discord
+Dockerfile                  Mehrstufiges Image (inkl. Tests) für Cloud Run
 ```
 
 ## Konfiguration
@@ -133,27 +133,13 @@ https://discord.com/oauth2/authorize?client_id=1584447524322938952&scope=bot+app
 
 ## Deployment auf Cloud Run
 
-Am einfachsten in der [Google Cloud Shell](https://shell.cloud.google.com) (dort sind `gcloud`,
-`git` und Node.js bereits angemeldet bzw. installiert):
+Deployt wird per **Continuous Deployment**: Jeder Push auf `main` baut in Cloud Build das
+`Dockerfile` (inklusive Typprüfung und Tests) und deployt den Dienst `wegweiser` in
+`europe-west3`. Schlagen Tests fehl, wird nicht deployt.
 
-```bash
-git clone https://github.com/stutzfelix08-arch/wegweiser.git && cd wegweiser
-```
+Ein Push auf `main` schaltet also eine neue Version live.
 
-```bash
-bash scripts/deploy.sh
-```
-
-Das Skript aktiviert Artifact Registry (für das Container-Image), legt ein eigenes
-Dienstkonto `wegweiser-run` ohne Zusatzrechte an und deployt den Dienst `wegweiser` mit
-`min-instances=0` und `max-instances=2`. Am Ende gibt es die **Interactions Endpoint URL** aus
-(`https://…run.app/interactions`).
-
-Danach im [Discord-Entwicklerportal](https://discord.com/developers/applications/1584447524322938952/information)
-unter *General Information → Interactions Endpoint URL* diese URL eintragen und speichern.
-Discord prüft dabei selbst, dass der Endpunkt Signaturen korrekt prüft.
-
-Aktualisieren: `git pull` und erneut `bash scripts/deploy.sh`.
+Die einmalige Einrichtung (Cloud Shell und Console) steht in **[docs/deployment.md](docs/deployment.md)**.
 
 ## Docker
 
