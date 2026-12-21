@@ -140,3 +140,19 @@ gcloud projects add-iam-policy-binding support-bot-518405 --member="serviceAccou
 ```
 
 Danach in Cloud Build den Trigger erneut **ausführen** (ggf. 1–2 Minuten warten, bis die Rolle wirkt).
+
+### `/health` liefert eine Google-Seite „403 Forbidden“
+
+Der Dienst verlangt eine Anmeldung, der öffentliche Zugriff ist nicht aktiv. Freischalten:
+
+```bash
+gcloud run services add-iam-policy-binding wegweiser --project=support-bot-518405 --region=europe-west3 --member=allUsers --role=roles/run.invoker
+```
+
+Wird das durch eine Organisationsrichtlinie blockiert, stattdessen:
+
+```bash
+gcloud run services update wegweiser --project=support-bot-518405 --region=europe-west3 --no-invoker-iam-check
+```
+
+Sicher bleibt der Endpunkt trotzdem: Jede Interaktion ohne gültige Discord-Signatur wird mit 401 abgelehnt.
