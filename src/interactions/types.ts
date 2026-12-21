@@ -32,7 +32,7 @@ export interface Interaction {
     components?: ModalComponent[];
   };
   /** Bei Komponenten und bei Modals, die aus einer Nachricht geöffnet wurden. */
-  message?: { id: string };
+  message?: { id: string; content?: string };
   member?: { user?: DiscordUser; permissions?: string };
   user?: DiscordUser;
 }

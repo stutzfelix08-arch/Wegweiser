@@ -10,7 +10,23 @@ describe('loadConfig', () => {
       store: 'firestore',
       applicationId: DEFAULT_APPLICATION_ID,
       publicKey: DEFAULT_PUBLIC_KEY,
+      workerUrl: undefined,
+      tasksQueue: 'wegweiser-fragen',
+      tasksLocation: 'europe-west3',
+      tasksServiceAccount: 'wegweiser-tasks@support-bot-518405.iam.gserviceaccount.com',
+      aiModel: undefined,
     });
+  });
+
+  it('liest Worker-URL und KI-Modell', () => {
+    const cfg = loadConfig({ WORKER_URL: 'https://wegweiser-abc-ey.a.run.app/worker', AI_MODEL: 'modell-x' });
+    expect(cfg.workerUrl).toBe('https://wegweiser-abc-ey.a.run.app/worker');
+    expect(cfg.aiModel).toBe('modell-x');
+  });
+
+  it('lehnt eine Worker-URL ohne https oder /worker ab', () => {
+    expect(() => loadConfig({ WORKER_URL: 'http://x.run.app/worker' })).toThrow(/WORKER_URL/);
+    expect(() => loadConfig({ WORKER_URL: 'https://x.run.app/interactions' })).toThrow(/WORKER_URL/);
   });
 
   it('liest PORT aus der Umgebung', () => {

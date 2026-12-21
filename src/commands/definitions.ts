@@ -1,8 +1,9 @@
 /**
  * Slash-Befehle von Wegweiser. Sie werden mit `npm run register` bei Discord
- * angemeldet. /frage und /status kommen in den späteren Phasen hinzu.
+ * angemeldet. /status kommt in Phase 4 hinzu.
  */
 
+import { MAX_QUESTION_LENGTH } from '../frage/messages.js';
 import { AREA_IDS, AREA_LABELS } from '../knowledge/areas.js';
 
 /** Discord-Befehlstyp 1 = CHAT_INPUT (Slash-Befehl) */
@@ -62,4 +63,21 @@ export const wissenCommand: CommandDefinition = {
   ],
 };
 
-export const commands: CommandDefinition[] = [hilfeCommand, setupCommand, wissenCommand];
+export const frageCommand: CommandDefinition = {
+  name: 'frage',
+  description: 'Stell Wegweiser eine Frage zum Server (nur du siehst die Antwort)',
+  type: CHAT_INPUT,
+  contexts: GUILD_ONLY,
+  options: [
+    {
+      name: 'text',
+      description: 'Deine Frage, z. B. „Wie lautet die Server-IP?“',
+      type: STRING,
+      required: true,
+      min_length: 3,
+      max_length: MAX_QUESTION_LENGTH,
+    },
+  ],
+};
+
+export const commands: CommandDefinition[] = [hilfeCommand, frageCommand, setupCommand, wissenCommand];
