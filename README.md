@@ -69,10 +69,11 @@ src/
     quickstart.ts           Schnellstart-Formular
     register.ts             Logik zum Registrieren bei Discord
   frage/
-    command.ts              /frage – Prüfungen, Auftrag anlegen, „denkt nach …“
-    worker.ts               KI-Antwort erzeugen und Nachricht ersetzen
+    command.ts              /frage – Abklingzeit, Auftrag anlegen, „denkt nach …“
+    worker.ts               Einrichtung/Limit prüfen, KI-Antwort, Nachricht ersetzen
     buttons.ts              „Hat geholfen“, „Hilft nicht“, „An das Team weiterleiten“
-    messages.ts             Texte und Buttons der Antworten
+    messages.ts             Nachrichten und Buttons der Antworten
+    i18n.ts                 Feste Texte auf Deutsch/Englisch, Spracherkennung
     limits.ts               Tageslimit (Europe/Berlin) und Abklingzeit
   ai/
     prompt.ts               System-Prompt, Schutz vor Prompt-Injection, Marker
@@ -147,15 +148,22 @@ also nichts aus den Beispielen. Normale eckige Klammern wie Rang-Präfixe `[VIP]
 
 **So beantwortet Wegweiser Fragen (`/frage`):**
 
-1. Discord schickt die Frage; Wegweiser prüft Einrichtung, Abklingzeit (10 Sekunden pro Nutzer) und
-   Tageslimit (25 Fragen pro Server, Neustart um Mitternacht deutscher Zeit).
-2. Er legt einen Cloud Task an und antwortet sofort mit „Wegweiser denkt nach …“.
+1. Discord schickt die Frage; Wegweiser prüft nur die Abklingzeit (10 Sekunden pro Nutzer), legt
+   einen Cloud Task an und antwortet sofort mit „Wegweiser denkt nach …“ – ohne Datenbankzugriff,
+   damit auch der erste Aufruf nach einer Pause (Kaltstart) innerhalb von Discords 3 Sekunden bleibt.
+2. Der Worker prüft Einrichtung und Tageslimit (25 Fragen pro Server, Neustart um Mitternacht
+   deutscher Zeit). Ist das Limit erreicht, ersetzt er die Nachricht durch einen Hinweis.
 3. Der Worker fragt die KI – nur mit dem hinterlegten Wissen, die Frage gilt als Daten, nicht als
    Anweisung – und ersetzt die Nachricht durch die Antwort (höchstens etwa 5 Sätze).
 4. Unter einer Antwort stehen **Hat geholfen** und **Hilft nicht**. Kennt die KI die Antwort nicht
    (Marker `[UNBEKANNT]`), heißt es „Das weiß ich leider nicht.“ – mit Verweis auf den Ticket-Kanal oder
    dem Button **An das Team weiterleiten**, der Frage und Discord-Namen in den Team-Kanal schreibt.
    Fragen, die nichts mit dem Server zu tun haben, lehnt Wegweiser kurz ab (Marker `[THEMA]`).
+5. Steht im Wissen, dass ein Bereich noch im Aufbau ist (z. B. „Befindet sich im Aufbau!“ unter
+   *Ränge & Shop*), beantwortet Wegweiser alle Fragen dazu einheitlich mit diesem Stand.
+6. **Sprache:** Die KI antwortet in der Sprache der Frage. Die festen Texte (Hinweise, Buttons,
+   Limit, Weiterleitung) gibt es auf Deutsch und Englisch; Wegweiser erkennt die Sprache an der
+   Frage, bei kurzen Fragen an der Discord-Sprache des Nutzers.
 
 **Gespeicherte Daten** in Firestore:
 

@@ -218,6 +218,18 @@ gcloud firestore fields ttls update expireAt --collection-group=usage --enable-t
 
 **8. Befehle neu registrieren** (Teil D), damit `/frage` erscheint.
 
+**9. Schnellerer Kaltstart (Startup CPU Boost)** – kostenlos bei `min-instances=0`: Cloud Run gibt dem
+Container beim Start kurz mehr CPU.
+
+```bash
+gcloud run services update wegweiser --cpu-boost --region=europe-west3 --project=support-bot-518405
+```
+
+Kaltstart ablesen: [Cloud Run → wegweiser → Logs](https://console.cloud.google.com/run/detail/europe-west3/wegweiser/logs?project=support-bot-518405).
+Nach einer Pause zeigt die Zeile `Wegweiser läuft auf Port 8080 (bereit nach … ms)` die Startzeit des
+Programms, `/frage angenommen in … ms` die Verarbeitung der Frage. Die Gesamtzeit inklusive
+Containerstart steht als Latenz am Eintrag `POST /interactions` direkt darüber – sie muss unter 3 Sekunden liegen.
+
 ---
 
 ## Optional, empfohlen: Budget-Warnung
@@ -241,6 +253,7 @@ Das stoppt keine Kosten, schickt dir aber rechtzeitig eine E-Mail.
 | `/setup` meldet „Da ist leider etwas schiefgelaufen“ | Firestore fehlt oder Dienstkonto ohne `roles/datastore.user` (Teil E); Details in den Cloud-Run-Logs |
 | `/hilfe` erscheint nicht | Schritt D ausgeführt? Discord-App neu laden (Strg+R) |
 | `/frage`: „noch nicht verfügbar“ | `WORKER_URL` fehlt am Dienst (Teil F6) |
+| Erste `/frage` nach längerer Pause: „Die Anwendung reagiert nicht“ | Kaltstart zu langsam: CPU Boost setzen (F9) und die Zeiten in den Logs prüfen (F9) |
 | `/frage`: „Da ist leider etwas schiefgelaufen“ | Auftrag ließ sich nicht anlegen: Warteschlange fehlt (F3) oder Rechte aus F5 fehlen; Log zeigt `Cloud Tasks antwortete mit …` |
 | `/frage` bleibt bei „denkt nach …“ hängen | Logs: `POST /worker` mit `401`? Dann passt `WORKER_URL` nicht exakt zur Dienst-URL oder `wegweiser-tasks` fehlt (F4) |
 | „Ich konnte deine Frage gerade nicht beantworten“ | `AI_MODEL` oder `ANTHROPIC_API_KEY` fehlt (F6) oder die Anthropic API meldet einen Fehler – Details in den Logs |
