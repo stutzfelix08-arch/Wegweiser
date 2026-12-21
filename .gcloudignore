@@ -1,0 +1,11 @@
+# Dateien, die nicht in den Cloud-Build-Upload gehören
+.git
+.gitignore
+.gcloudignore
+node_modules/
+dist/
+coverage/
+test/
+.env
+.env.*
+*.log
