@@ -12,13 +12,14 @@
     "build": "tsc -p tsconfig.json",
     "start": "node dist/src/index.js",
     "dev": "tsx watch src/index.ts",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.test.json",
     "test": "vitest run",
     "test:watch": "vitest",
     "register": "tsx scripts/register-commands.ts"
   },
   "license": "UNLICENSED",
   "dependencies": {
+    "@google-cloud/firestore": "^9.4.1",
     "discord-interactions": "^4.4.0"
   },
   "devDependencies": {
