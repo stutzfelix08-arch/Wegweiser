@@ -1,5 +1,11 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { verifyKey } from 'discord-interactions';
 import type { Config } from './config.js';
+import { handleInteraction } from './interactions/handler.js';
+import type { Interaction } from './interactions/types.js';
+
+/** Discord-Interaktionen sind klein; alles darüber wird abgelehnt. */
+export const MAX_BODY_BYTES = 256 * 1024;
 
 export function sendJson(res: ServerResponse, status: number, body: unknown): void {
   const payload = JSON.stringify(body);
@@ -10,16 +16,78 @@ export function sendJson(res: ServerResponse, status: number, body: unknown): vo
   res.end(payload);
 }
 
+class BodyTooLargeError extends Error {}
+
+async function readRawBody(req: IncomingMessage, limit: number): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    const buf = chunk as Buffer;
+    size += buf.length;
+    if (size > limit) throw new BodyTooLargeError();
+    chunks.push(buf);
+  }
+  return Buffer.concat(chunks);
+}
+
+function header(req: IncomingMessage, name: string): string | undefined {
+  const v = req.headers[name];
+  return Array.isArray(v) ? v[0] : v;
+}
+
 /**
- * HTTP-Einstiegspunkt. Phase 0: nur Gesundheitsprüfung.
- * Phase 1 ergänzt POST /interactions mit Signaturprüfung.
+ * HTTP-Einstiegspunkt.
+ *   GET  /health        – Gesundheitsprüfung
+ *   POST /interactions  – Discord-Interaktionen (Signatur wird geprüft)
  */
-export function createRequestHandler(_config: Config) {
+export function createRequestHandler(config: Config) {
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const url = new URL(req.url ?? '/', 'http://localhost');
 
     if (req.method === 'GET' && url.pathname === '/health') {
       sendJson(res, 200, { status: 'ok' });
+      return;
+    }
+
+    if (url.pathname === '/interactions') {
+      if (req.method !== 'POST') {
+        res.setHeader('Allow', 'POST');
+        sendJson(res, 405, { error: 'Methode nicht erlaubt' });
+        return;
+      }
+
+      let rawBody: Buffer;
+      try {
+        rawBody = await readRawBody(req, MAX_BODY_BYTES);
+      } catch (err) {
+        if (err instanceof BodyTooLargeError) {
+          sendJson(res, 413, { error: 'Anfrage zu groß' });
+          return;
+        }
+        throw err;
+      }
+
+      const signature = header(req, 'x-signature-ed25519');
+      const timestamp = header(req, 'x-signature-timestamp');
+      const valid =
+        !!signature &&
+        !!timestamp &&
+        (await verifyKey(rawBody, signature, timestamp, config.publicKey).catch(() => false));
+      if (!valid) {
+        sendJson(res, 401, { error: 'Ungültige Signatur' });
+        return;
+      }
+
+      let interaction: Interaction;
+      try {
+        interaction = JSON.parse(rawBody.toString('utf8')) as Interaction;
+      } catch {
+        sendJson(res, 400, { error: 'Ungültiges JSON' });
+        return;
+      }
+
+      const response = await handleInteraction(interaction);
+      sendJson(res, 200, response);
       return;
     }
 
@@ -31,7 +99,8 @@ export function createAppServer(config: Config): Server {
   const handler = createRequestHandler(config);
   return createServer((req, res) => {
     handler(req, res).catch((err: unknown) => {
-      console.error('Unerwarteter Fehler:', err instanceof Error ? err.message : err);
+      // Bewusst nur die Fehlermeldung loggen – niemals Anfrageinhalte oder Tokens.
+      console.error('Unerwarteter Fehler:', err instanceof Error ? err.message : String(err));
       if (!res.headersSent) sendJson(res, 500, { error: 'Interner Fehler' });
       else res.end();
     });
