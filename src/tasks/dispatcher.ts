@@ -6,6 +6,8 @@ export interface QuestionJob {
   token: string;
   guildId: string;
   question: string;
+  /** Sprache für die festen Texte */
+  lang?: 'de' | 'en';
 }
 
 export interface Dispatcher {
@@ -23,7 +25,8 @@ export function isQuestionJob(value: unknown): value is QuestionJob {
     /^\d{17,20}$/.test(v.guildId) &&
     typeof v.question === 'string' &&
     v.question.length > 0 &&
-    v.question.length <= 1000
+    v.question.length <= 1000 &&
+    (v.lang === undefined || v.lang === 'de' || v.lang === 'en')
   );
 }
 
@@ -48,6 +51,11 @@ export class CloudTasksDispatcher implements Dispatcher {
     private readonly opts: CloudTasksOptions,
     private readonly fetchImpl: typeof fetch = fetch,
   ) {}
+
+  /** Holt das Zugriffstoken schon beim Start, damit die erste /frage nicht darauf warten muss. */
+  warmup(): void {
+    this.auth.getAccessToken().catch(() => undefined);
+  }
 
   async dispatch(job: QuestionJob): Promise<void> {
     const { projectId, location, queue, workerUrl, serviceAccountEmail } = this.opts;

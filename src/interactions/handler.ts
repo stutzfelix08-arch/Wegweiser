@@ -44,7 +44,7 @@ async function route(interaction: Interaction, deps: Deps): Promise<InteractionR
         case 'hilfe':
           return handleHilfe();
         case 'frage':
-          return handleFrageCommand(interaction, deps.store, deps.frage);
+          return handleFrageCommand(interaction, deps.frage);
         case 'setup':
           return handleSetupCommand(interaction, deps.store);
         case 'wissen':

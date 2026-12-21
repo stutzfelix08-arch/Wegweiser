@@ -7,6 +7,7 @@ import type { Cooldown } from './limits.js';
 
 /** Abhängigkeiten von /frage und den Antwort-Buttons. */
 export interface FrageDeps {
+  /** Nur für die Buttons; /frage selbst greift nicht auf Firestore zu (Kaltstart). */
   usage: UsageStore;
   cooldown: Cooldown;
   discord: DiscordRest;

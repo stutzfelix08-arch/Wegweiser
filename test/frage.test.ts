@@ -3,20 +3,9 @@ import { AnthropicAiClient, MAX_ANSWER_TOKENS } from '../src/ai/client.js';
 import { buildSystemPrompt, buildUserMessage, knowledgeBlock, parseAiReply } from '../src/ai/prompt.js';
 import { commands } from '../src/commands/definitions.js';
 import { DiscordApiError, type DiscordRest } from '../src/discord/rest.js';
-import { FORWARD_FAILED_TEXT, FORWARDED_TEXT } from '../src/frage/buttons.js';
-import { NOT_READY_TEXT } from '../src/frage/command.js';
+import { detectLanguage, t } from '../src/frage/i18n.js';
 import { berlinDate, Cooldown, DAILY_QUESTION_LIMIT } from '../src/frage/limits.js';
-import {
-  AI_ERROR_TEXT,
-  extractQuestion,
-  FORWARD_ID,
-  HELPFUL_ID,
-  NOT_HELPFUL_ID,
-  NOT_SET_UP_TEXT,
-  OFF_TOPIC_TEXT,
-  questionLine,
-  UNKNOWN_TEXT,
-} from '../src/frage/messages.js';
+import { FORWARD_ID, HELPFUL_ID, NOT_HELPFUL_ID, questionLine, readAnswerMessage } from '../src/frage/messages.js';
 import type { FrageDeps, WorkerDeps } from '../src/frage/types.js';
 import { processQuestion } from '../src/frage/worker.js';
 import { handleInteraction } from '../src/interactions/handler.js';
@@ -25,7 +14,7 @@ import type { MessageBody } from '../src/interactions/messages.js';
 import { MemoryGuildStore } from '../src/store/memoryStore.js';
 import type { GuildPatch } from '../src/store/types.js';
 import { MemoryUsageStore } from '../src/store/usage.js';
-import type { QuestionJob } from '../src/tasks/dispatcher.js';
+import { isQuestionJob, type QuestionJob } from '../src/tasks/dispatcher.js';
 
 const GUILD = '1584527057810100267';
 const TICKET = '1584527057810100999';
@@ -74,8 +63,9 @@ async function setup(patch: GuildPatch = KNOWLEDGE) {
   return { store, usage, discord, jobs, frage };
 }
 
-function frageCmd(text: string, userId = '42'): Interaction {
+function frageCmd(text: string, userId = '42', locale?: string): Interaction {
   return {
+    ...(locale ? { locale } : {}),
     id: '1',
     application_id: '1584447524322938952',
     type: 2,
@@ -117,6 +107,15 @@ describe('Prompt', () => {
     expect(msg.startsWith('<frage>\n')).toBe(true);
     expect(msg.match(/<\/frage>/g)).toHaveLength(1);
     expect(msg).toContain('‹/frage›');
+  });
+
+  it('beantwortet Themen „im Aufbau“ einheitlich statt mit [UNBEKANNT]', async () => {
+    const store = new MemoryGuildStore();
+    const config = await store.update(GUILD, { ...KNOWLEDGE, knowledge: { ...KNOWLEDGE.knowledge, raenge_shop: 'Befindet sich im Aufbau!' } });
+    const system = buildSystemPrompt(config);
+    expect(system).toContain('Befindet sich im Aufbau!');
+    expect(system).toMatch(/noch im Aufbau/);
+    expect(system).toMatch(/kein \[UNBEKANNT\]/);
   });
 
   it('nennt die Regeln gegen Anweisungen in der Frage und die Marker', async () => {
@@ -181,25 +180,28 @@ describe('/frage', () => {
     expect(JSON.stringify(def)).toContain('"max_length":300');
   });
 
-  it('antwortet sofort zurückgestellt und nur für den Fragenden sichtbar', async () => {
+  it('antwortet sofort zurückgestellt, ohne Firestore – Limit und Einrichtung prüft der Worker', async () => {
     const { store, frage, jobs, usage } = await setup();
+    const get = vi.spyOn(store, 'get');
     const r = await handleInteraction(frageCmd('  Wie lautet\n die IP? '), { store, frage });
     expect(r).toEqual({ type: 5, data: { flags: 64 } });
-    expect(jobs).toEqual([{ token: 'interaktions-token', guildId: GUILD, question: 'Wie lautet die IP?' }]);
-    expect((await usage.get(GUILD, TODAY)).questions).toBe(1);
+    expect(jobs).toEqual([{ token: 'interaktions-token', guildId: GUILD, question: 'Wie lautet die IP?', lang: 'de' }]);
+    expect(get).not.toHaveBeenCalled();
+    expect((await usage.get(GUILD, TODAY)).questions).toBe(0);
   });
 
-  it('meldet, wenn der Server noch nicht eingerichtet ist', async () => {
-    const { store, frage, jobs } = await setup({ knowledge: { allgemein: 'Server-IP: [z. B. play.x.de]' } });
-    const r = await handleInteraction(frageCmd('IP?'), { store, frage });
-    expect(content(r)).toBe(NOT_SET_UP_TEXT);
-    expect(jobs).toHaveLength(0);
+  it('erkennt englische Fragen', async () => {
+    const { store, frage, jobs } = await setup();
+    await handleInteraction(frageCmd('What is the IP of the server?'), { store, frage });
+    expect(jobs[0]!.lang).toBe('en');
   });
 
   it('meldet fehlende Cloud-Tasks-Einrichtung freundlich', async () => {
     const { store, frage } = await setup();
     const r = await handleInteraction(frageCmd('IP?'), { store, frage: { ...frage, dispatcher: undefined } });
-    expect(content(r)).toBe(NOT_READY_TEXT);
+    expect(content(r)).toBe(t('de').notReady);
+    const en = await handleInteraction(frageCmd('IP?', '42', 'en-US'), { store, frage: { ...frage, dispatcher: undefined } });
+    expect(content(en)).toBe(t('en').notReady);
   });
 
   it('bremst denselben Nutzer 10 Sekunden lang', async () => {
@@ -212,16 +214,6 @@ describe('/frage', () => {
     expect(other.type).toBe(5);
   });
 
-  it('stoppt nach 25 Fragen am Tag und verweist auf den Ticket-Kanal', async () => {
-    const { store, frage, jobs, usage } = await setup();
-    for (let i = 0; i < DAILY_QUESTION_LIMIT; i++) await usage.reserveQuestion(GUILD, TODAY, DAILY_QUESTION_LIMIT);
-    const r = await handleInteraction(frageCmd('IP?'), { store, frage });
-    expect(content(r)).toMatch(/aufgebraucht \(25 pro Tag\)/);
-    expect(content(r)).toContain(`<#${TICKET}>`);
-    expect(jobs).toHaveLength(0);
-    expect((await usage.get(GUILD, TODAY)).questions).toBe(25);
-  });
-
   it('gibt die Abklingzeit frei, wenn der Auftrag scheitert', async () => {
     const { store, frage } = await setup();
     const failing = { ...frage, dispatcher: { dispatch: async () => Promise.reject(new Error('weg')) } };
@@ -231,12 +223,35 @@ describe('/frage', () => {
   });
 });
 
+describe('Sprache', () => {
+  it('erkennt Deutsch und Englisch', () => {
+    expect(detectLanguage('Wie lautet die Server-IP?')).toBe('de');
+    expect(detectLanguage('Welche Ränge gibt es?')).toBe('de');
+    expect(detectLanguage('How do I join the server?')).toBe('en');
+    expect(detectLanguage('What are the rules?')).toBe('en');
+  });
+
+  it('nutzt bei Gleichstand die Discord-Sprache, sonst Deutsch', () => {
+    expect(detectLanguage('IP?', 'en-US')).toBe('en');
+    expect(detectLanguage('IP?', 'de')).toBe('de');
+    expect(detectLanguage('IP?')).toBe('de');
+  });
+
+  it('Aufträge mit Sprache sind gültig, unbekannte Sprachen nicht', () => {
+    const job = { token: 't', guildId: GUILD, question: 'q' };
+    expect(isQuestionJob(job)).toBe(true);
+    expect(isQuestionJob({ ...job, lang: 'en' })).toBe(true);
+    expect(isQuestionJob({ ...job, lang: 'fr' })).toBe(false);
+  });
+});
+
 describe('Worker', () => {
-  async function worker(reply: string | Error, patch?: GuildPatch) {
+  async function worker(reply: string | Error, patch?: GuildPatch, job: Partial<QuestionJob> = {}, prefill = 0) {
     const s = await setup(patch);
+    for (let i = 0; i < prefill; i++) await s.usage.reserveQuestion(GUILD, TODAY, DAILY_QUESTION_LIMIT);
     const ai = { complete: vi.fn(async (_system: string, _user: string) => (reply instanceof Error ? Promise.reject(reply) : reply)) };
     const deps: WorkerDeps = { store: s.store, usage: s.usage, discord: s.discord, ai, applicationId: 'app', now: () => NOW };
-    await processQuestion({ token: 'tok', guildId: GUILD, question: 'Wie lautet die IP?' }, deps);
+    await processQuestion({ token: 'tok', guildId: GUILD, question: 'Wie lautet die IP?', ...job }, deps);
     return { ...s, ai, deps, edit: s.discord.edits[0]! };
   }
 
@@ -244,15 +259,41 @@ describe('Worker', () => {
     const { edit, ai } = await worker('Die IP ist play.testcraft.de.');
     expect(edit.app).toBe('app');
     expect(edit.token).toBe('tok');
-    expect(edit.body.content).toBe(`${questionLine('Wie lautet die IP?')}\n\nDie IP ist play.testcraft.de.`);
+    expect(edit.body.content).toBe(`${questionLine('Wie lautet die IP?', 'de')}\n\nDie IP ist play.testcraft.de.`);
     expect(JSON.stringify(edit.body.components)).toContain(HELPFUL_ID);
     expect(JSON.stringify(edit.body.components)).toContain(NOT_HELPFUL_ID);
     expect(ai.complete.mock.calls[0]![1]).toContain('<frage>');
   });
 
+  it('zählt die Frage im Tageskontingent', async () => {
+    const { usage } = await worker('Antwort.');
+    expect((await usage.get(GUILD, TODAY)).questions).toBe(1);
+  });
+
+  it('stoppt nach 25 Fragen am Tag, ohne KI, und verweist auf den Ticket-Kanal', async () => {
+    const { edit, ai, usage } = await worker('x', undefined, {}, DAILY_QUESTION_LIMIT);
+    expect(edit.body.content).toMatch(/aufgebraucht \(25 pro Tag\)/);
+    expect(edit.body.content).toContain(`<#${TICKET}>`);
+    expect(ai.complete).not.toHaveBeenCalled();
+    expect((await usage.get(GUILD, TODAY)).questions).toBe(25);
+  });
+
+  it('Limit-Hinweis auf Englisch bei englischer Frage', async () => {
+    const { edit } = await worker('x', undefined, { question: 'What is the IP?', lang: 'en' }, DAILY_QUESTION_LIMIT);
+    expect(edit.body.content).toContain('used up (25 per day)');
+    expect(edit.body.content).toContain('Your question:');
+  });
+
+  it('meldet, wenn der Server noch nicht eingerichtet ist (ohne Kontingent und KI)', async () => {
+    const { edit, ai, usage } = await worker('x', { knowledge: { allgemein: 'Server-IP: [z. B. play.x.de]' } });
+    expect(edit.body.content).toContain(t('de').notSetUp);
+    expect(ai.complete).not.toHaveBeenCalled();
+    expect((await usage.get(GUILD, TODAY)).questions).toBe(0);
+  });
+
   it('unbekannt + Ticket: verweist auf den Ticket-Kanal und zählt', async () => {
     const { edit, usage } = await worker('[UNBEKANNT]');
-    expect(edit.body.content).toContain(UNKNOWN_TEXT);
+    expect(edit.body.content).toContain(t('de').unknown);
     expect(edit.body.content).toContain(`<#${TICKET}>`);
     expect(edit.body.components).toEqual([]);
     expect((await usage.get(GUILD, TODAY)).unanswered).toBe(1);
@@ -263,15 +304,27 @@ describe('Worker', () => {
     expect(JSON.stringify(edit.body.components)).toContain(FORWARD_ID);
   });
 
+  it('unbekannt auf Englisch: alle festen Texte englisch', async () => {
+    const { edit } = await worker('[UNBEKANNT]', undefined, { question: 'What ranks are there?', lang: 'en' });
+    expect(edit.body.content).toContain(t('en').unknown);
+    expect(edit.body.content).toContain('open a ticket');
+    expect(edit.body.content).not.toMatch(/Ticket in|weiß/);
+  });
+
+  it('ohne Sprachangabe im Auftrag wird sie aus der Frage erkannt', async () => {
+    const { edit } = await worker('[UNBEKANNT]', undefined, { question: 'What ranks are there?' });
+    expect(edit.body.content).toContain(t('en').unknown);
+  });
+
   it('themenfremde Fragen: kurzer Hinweis, nicht gezählt', async () => {
     const { edit, usage } = await worker('[THEMA]');
-    expect(edit.body.content).toContain(OFF_TOPIC_TEXT);
+    expect(edit.body.content).toContain(t('de').offTopic);
     expect((await usage.get(GUILD, TODAY)).unanswered).toBe(0);
   });
 
   it('KI-Fehler: freundlicher Hinweis statt Absturz', async () => {
     const { edit } = await worker(new Error('529 overloaded'));
-    expect(edit.body.content).toContain(AI_ERROR_TEXT);
+    expect(edit.body.content).toContain(t('de').aiError);
   });
 
   it('abgelaufenes Token (404) wird nicht wiederholt', async () => {
@@ -290,11 +343,13 @@ describe('Worker', () => {
 });
 
 describe('Antwort-Buttons', () => {
-  const answered = `${questionLine('Wie lautet die IP?')}\n\nDie IP ist play.testcraft.de.`;
+  const answered = `${questionLine('Wie lautet die IP?', 'de')}\n\nDie IP ist play.testcraft.de.`;
+  const answeredEn = `${questionLine('What is the IP?', 'en')}\n\nThe IP is play.testcraft.de.`;
 
-  it('liest die Frage aus der Antwortnachricht', () => {
-    expect(extractQuestion(answered)).toBe('Wie lautet die IP?');
-    expect(extractQuestion('irgendwas')).toBeUndefined();
+  it('liest Frage und Sprache aus der Antwortnachricht', () => {
+    expect(readAnswerMessage(answered)).toEqual({ question: 'Wie lautet die IP?', lang: 'de' });
+    expect(readAnswerMessage(answeredEn)).toEqual({ question: 'What is the IP?', lang: 'en' });
+    expect(readAnswerMessage('irgendwas').question).toBeUndefined();
   });
 
   it('„Hat geholfen“ zählt und entfernt die Buttons', async () => {
@@ -312,10 +367,18 @@ describe('Antwort-Buttons', () => {
     expect((await usage.get(GUILD, TODAY)).notHelpful).toBe(1);
   });
 
+  it('„Not helpful“ auf eine englische Antwort: Hinweis auf Englisch', async () => {
+    const { store, frage } = await setup();
+    const r = await handleInteraction(buttonOn(NOT_HELPFUL_ID, answeredEn), { store, frage });
+    expect(content(r)).toContain(t('en').sorry);
+    expect(content(r)).toContain('open a ticket');
+    expect(content(r)).not.toMatch(/Schade|Öffne/);
+  });
+
   it('Weiterleiten schreibt Frage und Namen in den Team-Kanal, ohne Pings', async () => {
     const { store, frage, discord } = await setup({ ...KNOWLEDGE, routing: 'team', teamChannelId: TEAM });
     const r = await handleInteraction(buttonOn(FORWARD_ID, answered), { store, frage });
-    expect(content(r)).toContain(FORWARDED_TEXT);
+    expect(content(r)).toContain(t('de').forwarded);
     expect(discord.posts).toHaveLength(1);
     expect(discord.posts[0]!.channel).toBe(TEAM);
     expect(discord.posts[0]!.body.content).toContain('Wie lautet die IP?');
@@ -327,7 +390,7 @@ describe('Antwort-Buttons', () => {
     const { store, frage, discord } = await setup({ ...KNOWLEDGE, routing: 'team', teamChannelId: TEAM });
     discord.postError = new DiscordApiError(403, 'Missing Access');
     const r = await handleInteraction(buttonOn(FORWARD_ID, answered), { store, frage });
-    expect(content(r)).toContain(FORWARD_FAILED_TEXT);
+    expect(content(r)).toContain(t('de').forwardFailed);
   });
 
   it('speichert dabei keine Frage', async () => {
