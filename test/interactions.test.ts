@@ -3,10 +3,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { HILFE_TEXT } from '../src/commands/hilfe.js';
 import { loadConfig } from '../src/config.js';
 import { createAppServer, MAX_BODY_BYTES } from '../src/server.js';
+import { MemoryGuildStore } from '../src/store/memoryStore.js';
 import { createTestKeys } from './helpers.js';
 
 const keys = createTestKeys();
-const server = createAppServer({ ...loadConfig({}), publicKey: keys.publicKeyHex });
+const server = createAppServer({ ...loadConfig({}), publicKey: keys.publicKeyHex }, { store: new MemoryGuildStore() });
 let base = '';
 
 beforeAll(async () => {

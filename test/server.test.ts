@@ -2,8 +2,9 @@ import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config.js';
 import { createAppServer } from '../src/server.js';
+import { MemoryGuildStore } from '../src/store/memoryStore.js';
 
-const server = createAppServer(loadConfig({}));
+const server = createAppServer(loadConfig({}), { store: new MemoryGuildStore() });
 let base = '';
 
 beforeAll(async () => {

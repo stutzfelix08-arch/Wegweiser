@@ -1,8 +1,9 @@
 /**
  * Slash-Befehle von Wegweiser. Sie werden mit `npm run register` bei Discord
- * angemeldet. Weitere Befehle (/frage, /setup, /wissen, /status) kommen in
- * den späteren Phasen hinzu.
+ * angemeldet. /frage und /status kommen in den späteren Phasen hinzu.
  */
+
+import { AREA_IDS, AREA_LABELS } from '../knowledge/areas.js';
 
 /** Discord-Befehlstyp 1 = CHAT_INPUT (Slash-Befehl) */
 const CHAT_INPUT = 1;
@@ -29,4 +30,36 @@ export const hilfeCommand: CommandDefinition = {
   contexts: GUILD_ONLY,
 };
 
-export const commands: CommandDefinition[] = [hilfeCommand];
+/** Optionstypen: 1 = Unterbefehl, 3 = Text */
+const SUB_COMMAND = 1;
+const STRING = 3;
+
+const bereichOption = {
+  name: 'bereich',
+  description: 'Welcher Wissensbereich?',
+  type: STRING,
+  required: true,
+  choices: AREA_IDS.map((id) => ({ name: AREA_LABELS[id], value: id })),
+};
+
+export const setupCommand: CommandDefinition = {
+  name: 'setup',
+  description: 'Wegweiser für diesen Server einrichten (Spiel, Weiterleitung, Wissen)',
+  type: CHAT_INPUT,
+  contexts: GUILD_ONLY,
+  default_member_permissions: MANAGE_GUILD,
+};
+
+export const wissenCommand: CommandDefinition = {
+  name: 'wissen',
+  description: 'Wissen des Bots ansehen oder bearbeiten',
+  type: CHAT_INPUT,
+  contexts: GUILD_ONLY,
+  default_member_permissions: MANAGE_GUILD,
+  options: [
+    { name: 'anzeigen', description: 'Einen Wissensbereich ansehen', type: SUB_COMMAND, options: [bereichOption] },
+    { name: 'bearbeiten', description: 'Einen Wissensbereich per Formular ändern', type: SUB_COMMAND, options: [bereichOption] },
+  ],
+};
+
+export const commands: CommandDefinition[] = [hilfeCommand, setupCommand, wissenCommand];

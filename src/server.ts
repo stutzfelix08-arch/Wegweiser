@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { verifyKey } from 'discord-interactions';
 import type { Config } from './config.js';
-import { handleInteraction } from './interactions/handler.js';
+import { handleInteraction, type Deps } from './interactions/handler.js';
 import type { Interaction } from './interactions/types.js';
 
 /** Discord-Interaktionen sind klein; alles darüber wird abgelehnt. */
@@ -40,7 +40,7 @@ function header(req: IncomingMessage, name: string): string | undefined {
  *   GET  /health        – Gesundheitsprüfung
  *   POST /interactions  – Discord-Interaktionen (Signatur wird geprüft)
  */
-export function createRequestHandler(config: Config) {
+export function createRequestHandler(config: Config, deps: Deps) {
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const url = new URL(req.url ?? '/', 'http://localhost');
 
@@ -86,7 +86,7 @@ export function createRequestHandler(config: Config) {
         return;
       }
 
-      const response = await handleInteraction(interaction);
+      const response = await handleInteraction(interaction, deps);
       sendJson(res, 200, response);
       return;
     }
@@ -95,8 +95,8 @@ export function createRequestHandler(config: Config) {
   };
 }
 
-export function createAppServer(config: Config): Server {
-  const handler = createRequestHandler(config);
+export function createAppServer(config: Config, deps: Deps): Server {
+  const handler = createRequestHandler(config, deps);
   return createServer((req, res) => {
     handler(req, res).catch((err: unknown) => {
       // Bewusst nur die Fehlermeldung loggen – niemals Anfrageinhalte oder Tokens.
