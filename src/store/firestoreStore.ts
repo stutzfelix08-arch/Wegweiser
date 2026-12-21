@@ -4,6 +4,11 @@ import type { GuildConfig, GuildPatch, GuildStore, Knowledge, Routing } from './
 
 const COLLECTION = 'guilds';
 
+/** Gemeinsame Firestore-Verbindung (REST statt gRPC: schnellerer Kaltstart auf Cloud Run). */
+export function createFirestore(projectId?: string): Firestore {
+  return new Firestore({ projectId, preferRest: true, ignoreUndefinedProperties: true });
+}
+
 function toDate(value: unknown): Date | undefined {
   return value instanceof Timestamp ? value.toDate() : undefined;
 }
@@ -37,8 +42,7 @@ export class FirestoreGuildStore implements GuildStore {
   constructor(private readonly db: Firestore) {}
 
   static create(projectId?: string): FirestoreGuildStore {
-    // REST statt gRPC: schnellerer Kaltstart auf Cloud Run
-    return new FirestoreGuildStore(new Firestore({ projectId, preferRest: true, ignoreUndefinedProperties: true }));
+    return new FirestoreGuildStore(createFirestore(projectId));
   }
 
   async get(guildId: string): Promise<GuildConfig | null> {
