@@ -210,3 +210,4 @@ docker run --rm -p 8080:8080 wegweiser
 | 2 | Firestore, `/setup`, `/wissen`, Vorlagen für Minecraft und Hytale ✅ |
 | 3 | `/frage` mit Cloud Tasks und Worker, KI-Antwort, Weiterleitung, Buttons, Limits |
 | 4 | `/status`, Testkatalog, Fehlerbehandlung, Doku zum Datenfluss |
+| nach 3 | Wissensimport: Text (z. B. aus #regeln) einfügen, KI verteilt ihn auf die Bereiche – mit Vorschau und Bestätigung |
